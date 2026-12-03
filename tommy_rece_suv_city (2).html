@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>TOMMY RECE</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#101827;color:#fff;font-family:system-ui,-apple-system,Segoe UI,sans-serif;touch-action:none}
+#game{display:block;width:100vw;height:100dvh;background:#83c9ed}
+#hud{position:fixed;inset:12px 12px auto;display:flex;justify-content:space-between;gap:8px;pointer-events:none}
+.pill{background:#07111dcc;border:1px solid #ffffff35;border-radius:14px;padding:8px 12px;font-weight:800;text-shadow:0 2px 3px #0008;font-size:14px}
+#brand{position:fixed;top:64px;left:14px;font-weight:1000;letter-spacing:2px;font-size:clamp(20px,5vw,30px);text-shadow:0 3px 8px #000b}
+#brand small{display:block;font-size:9px;letter-spacing:4px;color:#ffe27a}
+#overlay{position:fixed;inset:0;display:grid;place-items:center;background:linear-gradient(#07111b66,#07111bd9);padding:22px}
+.panel{width:min(440px,100%);background:#101d2aee;border:1px solid #ffffff35;border-radius:22px;padding:24px;text-align:center;box-shadow:0 18px 60px #0008}
+h1{margin:0;font-size:clamp(32px,9vw,48px);letter-spacing:2px} .sub{color:#c5d5e2;margin:6px 0 18px}
+button{border:0;border-radius:15px;padding:14px 18px;font-weight:900;font-size:16px;color:#101827;background:#ffd34e;box-shadow:0 5px 0 #b8871c;cursor:pointer}
+#controls{position:fixed;bottom:18px;left:0;right:0;display:flex;justify-content:space-between;align-items:end;padding:0 18px;pointer-events:none}
+.cluster{display:flex;gap:12px;pointer-events:auto}
+.ctrl{width:68px;height:62px;border-radius:18px;background:#07111dcc;color:white;border:1px solid #ffffff55;box-shadow:0 4px 0 #0008;font-size:25px;touch-action:none;user-select:none}
+.ctrl.gas{height:76px;background:#ffd34e;color:#17202b}
+.hint{font-size:12px;color:#b8c9d6;line-height:1.5}
+@media (min-width:700px){.ctrl{width:82px;height:70px}}
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="hud"><div class="pill">🏁 <span id="score">0</span> m</div><div class="pill">🪙 <span id="coins">0</span></div><div class="pill">⚡ <span id="speed">0</span> km/h</div></div>
+<div id="brand">TOMMY RECE<small>OPEN ROAD • MOBILE RACING</small></div>
+<div id="overlay"><div class="panel"><h1>TOMMY RECE</h1><div class="sub">A new road is waiting.</div><p class="hint">Dodge traffic, collect coins and see how far you can drive. This is the first playable prototype.</p><button id="start">START ENGINE</button></div></div>
+<div id="controls">
+ <div class="cluster"><button class="ctrl" id="left" aria-label="Steer left">◀</button><button class="ctrl" id="right" aria-label="Steer right">▶</button></div>
+ <div class="cluster"><button class="ctrl" id="brake">▼</button><button class="ctrl gas" id="gas">▲<br><span style="font-size:10px">GO</span></button></div>
+</div>
+<script>
+(()=> {
+const canvas=document.getElementById('game'),ctx=canvas.getContext('2d');
+let W=0,H=0,dpr=1, running=false, last=0, distance=0, coins=0, speed=0, playerX=0, traffic=[], pickups=[], spawn=0, crashed=false;
+const keys={left:false,right:false,gas:false,brake:false};
+function resize(){dpr=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;canvas.width=W*dpr;canvas.height=H*dpr;ctx.setTransform(dpr,0,0,dpr,0,0)}
+addEventListener('resize',resize);resize();
+function roadAt(y){const t=y/H;return W*.5 + Math.sin(t*2.5+distance*.0005)*W*.035}
+function roadWidth(y){return W*(.18+.55*y/H)}
+function poly(points,color){ctx.fillStyle=color;ctx.beginPath();ctx.moveTo(...points[0]);for(let i=1;i<points.length;i++)ctx.lineTo(...points[i]);ctx.closePath();ctx.fill()}
+function drawCar(x,y,w,h,color,player=false){
+ ctx.fillStyle='#0006';ctx.beginPath();ctx.ellipse(x,y+h*.9,w*.68,h*.18,0,0,Math.PI*2);ctx.fill();
+ if(player){
+   // Boxier luxury SUV silhouette
+   poly([[x-w*.52,y+h*.28],[x-w*.46,y+h*.08],[x-w*.30,y-h*.02],[x+w*.30,y-h*.02],[x+w*.46,y+h*.08],[x+w*.52,y+h*.28],[x+w*.48,y+h],[x-w*.48,y+h]],color);
+   poly([[x-w*.34,y+h*.24],[x-w*.29,y+h*.07],[x+w*.29,y+h*.07],[x+w*.34,y+h*.24]],'#a8d9e8');
+   ctx.fillStyle='#263442';ctx.fillRect(x-w*.47,y+h*.48,w*.94,h*.13);
+   ctx.fillStyle='#111923';ctx.fillRect(x-w*.48,y+h*.70,w*.96,h*.12);
+   ctx.fillStyle='#fff1a6';ctx.fillRect(x-w*.39,y+h*.83,w*.17,h*.08);ctx.fillRect(x+w*.22,y+h*.83,w*.17,h*.08);
+ } else {
+   poly([[x-w*.5,y+h*.25],[x-w*.38,y],[x+w*.38,y],[x+w*.5,y+h*.25],[x+w*.43,y+h],[x-w*.43,y+h]],color);
+   poly([[x-w*.29,y+h*.23],[x-w*.21,y+h*.07],[x+w*.21,y+h*.07],[x+w*.29,y+h*.23]],'#9de2f4');
+   ctx.fillStyle='#172331';ctx.fillRect(x-w*.39,y+h*.48,w*.78,h*.12);
+   ctx.fillStyle='#ffedc2';ctx.fillRect(x-w*.34,y+h*.82,w*.16,h*.08);ctx.fillRect(x+w*.18,y+h*.82,w*.16,h*.08);
+ }
+}
+function draw(){
+ ctx.clearRect(0,0,W,H);
+ const sky=ctx.createLinearGradient(0,0,0,H*.58);sky.addColorStop(0,'#62b8e9');sky.addColorStop(1,'#e4d9a0');ctx.fillStyle=sky;ctx.fillRect(0,0,W,H*.58);
+ // distant American downtown skyline and sun
+ ctx.fillStyle='#647f8b';ctx.fillRect(0,H*.35,W,H*.16);
+ for(let i=0;i<18;i++){let bw=W*(.025+(i%4)*.009), bx=i*W/17-bw/2, bh=H*(.10+((i*7)%9)*.025), by=H*.51-bh;
+   ctx.fillStyle=['#536a7c','#40566b','#718493','#394d61'][i%4];ctx.fillRect(bx,by,bw,bh);
+   ctx.fillStyle='#f6d78a';for(let wy=by+9;wy<H*.49;wy+=13)for(let wx=bx+5;wx<bx+bw-3;wx+=9)ctx.fillRect(wx,wy,3,5);
+ }
+ ctx.fillStyle='#f9df8a';ctx.beginPath();ctx.arc(W*.78,H*.2,Math.min(W,H)*.055,0,Math.PI*2);ctx.fill();
+ ctx.fillStyle='#478d4e';ctx.fillRect(0,H*.48,W,H*.52);
+ // road trapezoid
+ const topY=H*.38, bottomY=H*1.08, topX=roadAt(topY), botX=roadAt(H);
+ poly([[topX-roadWidth(topY)/2,topY],[topX+roadWidth(topY)/2,topY],[botX+roadWidth(H)/2,bottomY],[botX-roadWidth(H)/2,bottomY]],'#343a42');
+ // shoulders and lane lines
+ for(let side of [-1,1]){
+  const x1=roadAt(topY)+side*roadWidth(topY)/2,x2=roadAt(H)+side*roadWidth(H)/2;
+  ctx.strokeStyle='#f7f1d8';ctx.lineWidth=4;ctx.beginPath();ctx.moveTo(x1,topY);ctx.lineTo(x2,bottomY);ctx.stroke();
+ }
+ for(let i=0;i<14;i++){
+  const y=((i/14*H*.8 + (distance*.65)% (H*.8))+H*.38)%(H*.8)+H*.38;
+  const x=roadAt(y),rw=roadWidth(y);
+  ctx.strokeStyle='#f5e9b6';ctx.lineWidth=Math.max(2,4*y/H);ctx.setLineDash([Math.max(8,20*y/H),Math.max(10,28*y/H)]);
+  ctx.beginPath();ctx.moveTo(x-rw/6,y);ctx.lineTo(x-rw/6,y+H*.055);ctx.moveTo(x+rw/6,y);ctx.lineTo(x+rw/6,y+H*.055);ctx.stroke();ctx.setLineDash([]);
+ }
+ // roadside trees
+ for(let i=0;i<12;i++){let y=((i/12*H*.85+(distance*.55)%(H*.85))+H*.38)%(H*.85)+H*.38;let x=roadAt(y)-roadWidth(y)*.62;for(let s of [-1,1]){let xx=roadAt(y)+s*roadWidth(y)*.62,sz=5+25*y/H;ctx.fillStyle='#68472d';ctx.fillRect(xx-sz*.12,y-sz*.3,sz*.24,sz*.7);ctx.fillStyle='#236b42';ctx.beginPath();ctx.arc(xx,y-sz*.45,sz*.48,0,Math.PI*2);ctx.fill()}}
+ // coins
+ pickups.forEach(p=>{let y=p.y;let x=roadAt(y)+p.lane*roadWidth(y)/3;ctx.fillStyle='#ffd34e';ctx.beginPath();ctx.arc(x,y,Math.max(5,10*y/H),0,Math.PI*2);ctx.fill();ctx.strokeStyle='#fff2a6';ctx.lineWidth=2;ctx.stroke()});
+ // traffic
+ traffic.forEach(t=>{let y=t.y,x=roadAt(y)+t.lane*roadWidth(y)/3;drawCar(x,y,Math.max(18,42*y/H),Math.max(28,72*y/H),t.color)});
+ let py=H*.77, px=roadAt(py)+playerX*roadWidth(py)*.32;drawCar(px,py,Math.max(35,W*.105),Math.max(60,H*.13),'#e63c42',true);
+}
+function update(dt){
+ if(!running)return;
+ const target=keys.gas?180:keys.brake?45:105;
+ speed+=(target-speed)*Math.min(1,dt*1.8);
+ if(keys.left)playerX-=dt*1.45;if(keys.right)playerX+=dt*1.45;playerX=Math.max(-.88,Math.min(.88,playerX));
+ distance+=speed*dt*.12;spawn+=dt;
+ if(spawn>1.05){spawn=0;traffic.push({y:H*.39,lane:Math.floor(Math.random()*3)-1,color:['#2877bd','#e5a52f','#7e65bb','#e8e8e8'][Math.floor(Math.random()*4)]});if(Math.random()>.35)pickups.push({y:H*.4,lane:Math.floor(Math.random()*3)-1})}
+ traffic.forEach(t=>t.y+=dt*(100+speed*.9));pickups.forEach(p=>p.y+=dt*(100+speed*.9));
+ const py=H*.77, px=roadAt(py)+playerX*roadWidth(py)*.32;
+ traffic=traffic.filter(t=>{let x=roadAt(t.y)+t.lane*roadWidth(t.y)/3;if(Math.abs(t.y-py)<H*.075&&Math.abs(x-px)<W*.075){endGame();return false}return t.y<H+100});
+ pickups=pickups.filter(p=>{let x=roadAt(p.y)+p.lane*roadWidth(p.y)/3;if(Math.abs(p.y-py)<H*.07&&Math.abs(x-px)<W*.065){coins++;document.getElementById('coins').textContent=coins;return false}return p.y<H+30});
+ document.getElementById('score').textContent=Math.floor(distance);document.getElementById('speed').textContent=Math.floor(speed);
+}
+function endGame(){running=false;crashed=true;document.querySelector('#overlay .panel').innerHTML='<h1>RACE OVER</h1><div class="sub">Distance: '+Math.floor(distance)+' m • Coins: '+coins+'</div><p class="hint">Good driving! Try again and beat your distance.</p><button id="again">RACE AGAIN</button>';document.getElementById('overlay').style.display='grid';document.getElementById('again').onclick=startGame}
+function startGame(){distance=0;coins=0;speed=45;playerX=0;traffic=[];pickups=[];spawn=0;crashed=false;running=true;document.getElementById('coins').textContent='0';document.getElementById('score').textContent='0';document.getElementById('speed').textContent='45';document.getElementById('overlay').style.display='none'}
+document.getElementById('start').onclick=startGame;
+function bind(id,key){let el=document.getElementById(id);let on=e=>{e.preventDefault();keys[key]=true};let off=e=>{e.preventDefault();keys[key]=false};el.addEventListener('pointerdown',on);['pointerup','pointercancel','pointerleave'].forEach(ev=>el.addEventListener(ev,off))}
+bind('left','left');bind('right','right');bind('gas','gas');bind('brake','brake');
+function frame(ts){let dt=Math.min((ts-last)/1000||0,.04);last=ts;update(dt);draw();requestAnimationFrame(frame)}requestAnimationFrame(frame);
+})();
+</script>
+</body></html>
